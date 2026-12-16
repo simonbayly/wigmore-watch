@@ -16,6 +16,9 @@ Standard library only. Configure with environment variables:
   MAX_PAGES      listing pages to scan for concerts (12 per page), default 40
   LISTING_EVERY  minutes between full listing rescans, default 180
   STATE_FILE     default ./wigmore_state.json
+  LOOP_MINUTES   keep running and re-check for this many minutes (default 0 =
+                 check once and exit)
+  INTERVAL       seconds between checks when looping, default 120
   NOTIFY_START   if "1", also send a test notification listing what is
                  currently sold out (handy for checking the phone setup)
 """
@@ -177,8 +180,21 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as e:  # keep the scheduler happy; log and exit non-zero
-        print("error:", e, file=sys.stderr)
-        sys.exit(1)
+    # LOOP_MINUTES > 0 keeps checking every INTERVAL seconds for that long, so one
+    # GitHub run covers hours even when GitHub's scheduler is late or skips runs.
+    loop_until = time.time() + 60 * float(os.environ.get("LOOP_MINUTES", "0"))
+    interval = int(os.environ.get("INTERVAL", "120"))
+    failures = 0
+    while True:
+        try:
+            main()
+            failures = 0
+        except Exception as e:  # log and carry on; the next check may work
+            failures += 1
+            print("error:", e, file=sys.stderr, flush=True)
+        os.environ["NOTIFY_START"] = "0"
+        if time.time() + interval > loop_until:
+            break
+        sys.stdout.flush()
+        time.sleep(interval)
+    sys.exit(1 if failures else 0)
