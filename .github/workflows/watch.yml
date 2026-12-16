@@ -1,0 +1,60 @@
+name: Wigmore returns watcher
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # GitHub runs this roughly every 5-10 minutes
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Send a test notification listing sold-out concerts"
+        type: boolean
+        default: false
+
+concurrency:
+  group: watcher
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # only used by the monthly keep-alive commit below
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore last state
+        uses: actions/cache/restore@v4
+        with:
+          path: wigmore_state.json
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+
+      - name: Check Wigmore Hall
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          WATCH: ${{ vars.WATCH }}
+          NOTIFY_START: ${{ inputs.test && '1' || '0' }}
+        run: |
+          if [ "${{ inputs.test }}" = "true" ]; then rm -f wigmore_state.json; fi
+          python3 wigmore_watch.py
+
+      - name: Save state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: wigmore_state.json
+          key: state-${{ github.run_id }}
+
+      # GitHub pauses scheduled workflows in repos with no commits for 60 days.
+      - name: Monthly keep-alive
+        if: github.event_name == 'schedule'
+        run: |
+          last=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - last )) -gt $(( 30*24*3600 )) ]; then
+            date -u > .keepalive
+            git config user.name "wigmore-watcher"
+            git config user.email "actions@users.noreply.github.com"
+            git add .keepalive && git commit -m "keep-alive" && git push
+          fi
