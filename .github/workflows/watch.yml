@@ -1,8 +1,11 @@
 name: Wigmore returns watcher
 
+# Each run keeps checking every 2 minutes for almost 6 hours. The hourly schedule
+# only has to fire now and then: if a run is already going, the next one waits
+# in line and takes over when it ends, so coverage is continuous.
 on:
   schedule:
-    - cron: "*/5 * * * *"   # GitHub runs this roughly every 5-10 minutes
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       test:
@@ -20,29 +23,31 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 358
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Restore last state
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: wigmore_state.json
           key: state-${{ github.run_id }}
           restore-keys: state-
 
-      - name: Check Wigmore Hall
+      - name: Check Wigmore Hall every 2 minutes
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           WATCH: ${{ vars.WATCH }}
           NOTIFY_START: ${{ inputs.test && '1' || '0' }}
+          LOOP_MINUTES: "345"
+          INTERVAL: "120"
         run: |
           if [ "${{ inputs.test }}" = "true" ]; then rm -f wigmore_state.json; fi
-          python3 wigmore_watch.py
+          python3 -u wigmore_watch.py
 
       - name: Save state
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: wigmore_state.json
           key: state-${{ github.run_id }}
